@@ -15,6 +15,7 @@
 
 #include "battery.h"
 #include "darwin.h"
+#include "fileport_fd.h"
 #include "gpu.h"
 #include "hostlink.h"
 #include "identity.h"
@@ -163,6 +164,12 @@ int main(int argc, char** argv) {
   snprintf(g_exe_path, sizeof g_exe_path, "%s", program);
 
   log_init();
+  rlimit files_was, files;  // before the first fork: every guest process has it
+  fileport::raise_open_files(&files_was, &files);
+  if (files.rlim_cur != files_was.rlim_cur || files.rlim_cur <= fileport::kFirstFd)
+    logf("ikernel: open files a process: %llu, was %llu%s", static_cast<unsigned long long>(files.rlim_cur),
+         static_cast<unsigned long long>(files_was.rlim_cur),
+         files.rlim_cur <= fileport::kFirstFd ? ": too few for fileports" : "");
   if (scratch) path::set_shm_parent(scratch);
   path::set_root(root);
   if (display) {

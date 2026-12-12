@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "darwin.h"
+#include "fileport_fd.h"
 #include "identity.h"
 #include "ipc.h"
 #include "loader.h"
@@ -22,6 +23,8 @@
 #include "shm.h"
 #include "trap.h"
 #include "gen/trap_names.inc"
+
+namespace idroid { extern char g_exe_path[1024]; }
 
 namespace idroid::trap {
 namespace {
@@ -164,8 +167,15 @@ FileportTable* fileports() {
 Sys fileport_makeport(int fd, uint64_t name_out) {
   FileportTable* t = fileports();
   if (!t) return Sys::fail(d::ENOMEM_);
-  int keep = fcntl(fd, F_DUPFD_CLOEXEC, 2000);
-  if (keep < 0) return Sys::fail(d::err(errno));
+  int keep = fileport::keep(fd);
+  if (keep < 0) {
+    const int e = errno;
+    // Said without --log, once in a process: what is sent in the file never arrives.
+    static std::atomic<bool> said{false};
+    if (e != EBADF && !said.exchange(true))
+      logf("ikernel: %s: no fileport for fd %d: %s", g_exe_path, fd, strerror(e));
+    return Sys::fail(d::err(e));
+  }
   uint32_t idx;
   {
     shm::Hold h(t->lock);
@@ -190,17 +200,7 @@ Sys fileport_makefd(uint32_t name) {
   if (fp.host_pid == getpid()) {
     fd = fcntl(fp.fd, F_DUPFD, 0);
   } else {
-    int pfd = static_cast<int>(syscall(SYS_pidfd_open, fp.host_pid, 0));
-    if (pfd >= 0) {
-      fd = static_cast<int>(syscall(SYS_pidfd_getfd, pfd, fp.fd, 0));
-      close(pfd);
-    }
-    if (fd < 0) {
-      char p[64];
-      snprintf(p, sizeof p, "/proc/%d/fd/%d", fp.host_pid, fp.fd);
-      fd = open(p, O_RDWR);
-      if (fd < 0) fd = open(p, O_RDONLY);
-    }
+    fd = fileport::take(fp.host_pid, fp.fd);
   }
   if (fd < 0) {
     ILOG(kMissing, "fileport_makefd: pid %d fd %d: %s", fp.host_pid, fp.fd, strerror(errno));

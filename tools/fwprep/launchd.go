@@ -15,7 +15,7 @@ import (
 // Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
 // launchdCoreKeepLabels changes so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v11\n"
+const launchdPruneVersion = "p1-2-v12\n"
 
 // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
 // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
@@ -138,10 +138,8 @@ var launchdDisabledLabels = []string{
 	// Siri / Speech / AI / MicroLocation / AppIntents.
 	"com.apple.sirittsd",
 	"com.apple.corespeechd",
-	"com.apple.generativeexperiencesd",
 	"com.apple.siriactionsd",
 	"com.apple.ospredictiond",
-	"com.apple.intelligentroutingd",
 	"com.apple.milod",
 	"com.apple.linkd",
 
@@ -282,6 +280,13 @@ var launchdDisabledLabels = []string{
 //	shows nothing, and an app's activity never shows on the Lock Screen.
 //	com.apple.photoanalysisd: the Photos widget asks it for featured photos and memories.
 //	Without this on-demand service the widget stays on its gray placeholder.
+//	com.apple.intelligentroutingd: mediaremoted's route recommendations. While Control Center,
+//	the Lock Screen or a media app shows, mediaremoted holds a session to it, and makes a new
+//	one at once when that is invalidated: with the service gone that never ends (mediaremoted,
+//	launchd and logd together kept about one processor busy for as long as they showed).
+//	com.apple.generativeexperiencesd: Settings asks it for its providers and connects again
+//	without a pause where the service is missing: now and then Settings and launchd kept 1.7
+//	processors busy, also with Settings in the background.
 var launchdReenabledLabels = []string{
 	"com.apple.videocodecd",
 	"com.apple.nanoregistryd",
@@ -295,6 +300,8 @@ var launchdReenabledLabels = []string{
 	"com.apple.donotdisturbd",
 	"com.apple.liveactivitiesd",
 	"com.apple.photoanalysisd",
+	"com.apple.intelligentroutingd",
+	"com.apple.generativeexperiencesd",
 }
 
 // Poster (wallpaper) AppExtensions removed from launchd.plist's AppExtensions table. None:

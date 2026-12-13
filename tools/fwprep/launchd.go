@@ -15,7 +15,7 @@ import (
 // Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
 // launchdCoreKeepLabels changes so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v12\n"
+const launchdPruneVersion = "p1-2-v13\n"
 
 // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
 // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
@@ -138,10 +138,8 @@ var launchdDisabledLabels = []string{
 	// Siri / Speech / AI / MicroLocation / AppIntents.
 	"com.apple.sirittsd",
 	"com.apple.corespeechd",
-	"com.apple.siriactionsd",
 	"com.apple.ospredictiond",
 	"com.apple.milod",
-	"com.apple.linkd",
 
 	// Cellular / Telephony / FaceTime / iMessage / Voicemail.
 	"com.apple.CommCenter",
@@ -280,6 +278,14 @@ var launchdDisabledLabels = []string{
 //	shows nothing, and an app's activity never shows on the Lock Screen.
 //	com.apple.photoanalysisd: the Photos widget asks it for featured photos and memories.
 //	Without this on-demand service the widget stays on its gray placeholder.
+//	com.apple.siriactionsd, com.apple.linkd: App Intents. A Control widget's extension makes
+//	its control's action (LaunchAppIntent, LaunchCalculatorOpenIntent, StartTimerControlIntent,
+//	BarcodeScannerIntent) a CHSIntentReference, and VoiceShortcutClient asks siriactionsd
+//	(com.apple.siri.VoiceShortcuts.xpc) and linkd (com.apple.linkd.autoShortcut) for it.
+//	With both disabled the connection is invalidated, the reference is nil and the extension
+//	stops: "WidgetKit/ControlAction.swift:58: Fatal error: Can't create CHSIntentReference
+//	from LaunchAppIntent: nilError", three rounds of every Control widget at each boot
+//	(issues #703, #959). Both start only when asked for.
 //	com.apple.intelligentroutingd: mediaremoted's route recommendations. While Control Center,
 //	the Lock Screen or a media app shows, mediaremoted holds a session to it, and makes a new
 //	one at once when that is invalidated: with the service gone that never ends (mediaremoted,
@@ -300,6 +306,8 @@ var launchdReenabledLabels = []string{
 	"com.apple.donotdisturbd",
 	"com.apple.liveactivitiesd",
 	"com.apple.photoanalysisd",
+	"com.apple.siriactionsd",
+	"com.apple.linkd",
 	"com.apple.intelligentroutingd",
 	"com.apple.generativeexperiencesd",
 }
@@ -620,8 +628,11 @@ func jobCmd(args []string) error {
 		usage()
 	}
 	// macOS has its own offline launchd pruning (pruneMacLaunchd) and no iOS guest daemons,
-	// so `fwprep job` only refreshes shared-cache patches for roots prepared by an older build.
+	// so `fwprep job` refreshes macOS launchd pruning and shared-cache patches for older roots.
 	if isMac(*root) {
+		if err := refreshMacLaunchd(*root); err != nil {
+			return err
+		}
 		return refreshMacCachePatches(*root)
 	}
 	// A root prepared by an older fwprep gets this one's daemon lists without a firmware

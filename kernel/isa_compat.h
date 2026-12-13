@@ -4,6 +4,8 @@
 
 #include <sys/ucontext.h>
 
+#include <cstdint>
+
 namespace idroid::isa_compat {
 
 void init();

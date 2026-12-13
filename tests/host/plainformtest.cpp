@@ -127,12 +127,29 @@ void test_sections() {
   check(got.empty(), "nothing in bytes that are no arm64 Mach-O");
 }
 
+void test_ranges() {
+  CodeRanges code;
+  code.add(0x1000, 0x1010);
+  code.add(0x1014, 0x1020);
+  check(code.contains(0x100c) && !code.contains(0x1010) && code.contains(0x1014),
+        "one word of data between sections stays untouched");
+  code.copy(0x1001, 0x2001, 0x1e);
+  check(!code.contains(0x2000) && code.contains(0x2004) && !code.contains(0x2010) &&
+        code.contains(0x2018) && !code.contains(0x201c), "only complete words in an unaligned remap");
+  code.copy(0x1001, 0x2000, 0x20);
+  check(!code.contains(0x2004), "a shifted remap drops the old image and adds no instructions");
+  code.forget(0x1005, 0x1007);
+  check(code.contains(0x1000) && !code.contains(0x1004) && code.contains(0x1008),
+        "forgetting a partial instruction splits its range at word boundaries");
+}
+
 }  // namespace
 
 int main() {
   test_cases("without PAuth", kPauth, {.address_pac = true, .rcpc = false});
   test_cases("without RCpc", kRcpc, {.address_pac = false, .rcpc = true});
   test_sections();
+  test_ranges();
   printf("plainformtest: %s\n", g_fails ? "FAILED" : "all ok");
   return g_fails ? 1 : 0;
 }

@@ -47,6 +47,61 @@ inline bool is_plain(uint32_t w) {
          (w & 0x3ffffc00u) == 0x08dffc00u;
 }
 
+// Protected by the caller's lock. Keep only complete instruction words.
+// When the table fills, untracked code still uses per-instruction emulation.
+struct CodeRanges {
+  struct Range { uint64_t lo, hi; };
+  static constexpr int kMax = 2048;
+  Range ranges[kMax];
+  int count = 0;
+
+  bool contains(uint64_t pc) const {
+    for (int i = 0; i < count; ++i)
+      if (pc >= ranges[i].lo && pc < ranges[i].hi) return true;
+    return false;
+  }
+
+  void add(uint64_t lo, uint64_t hi) {
+    lo = (lo + 3) & ~3ull;
+    hi &= ~3ull;
+    if (lo >= hi) return;
+    // Even a one-word gap between instruction sections can hold data.
+    if (count && ranges[count - 1].hi == lo) ranges[count - 1].hi = hi;
+    else if (count < kMax) ranges[count++] = {lo, hi};
+  }
+
+  void forget(uint64_t lo, uint64_t hi) {
+    if (lo >= hi) return;
+    lo &= ~3ull;
+    hi = (hi + 3) & ~3ull;
+    for (int i = 0; i < count;) {
+      Range& r = ranges[i];
+      if (r.lo >= hi || r.hi <= lo) { ++i; continue; }
+      if (r.lo < lo) {
+        if (hi < r.hi && count < kMax) ranges[count++] = {hi, r.hi};
+        r.hi = lo;
+        ++i;
+      } else if (hi < r.hi) {
+        r.lo = hi;
+        ++i;
+      } else {
+        r = ranges[--count];
+      }
+    }
+  }
+
+  void copy(uint64_t src, uint64_t dst, uint64_t len) {
+    forget(dst, dst + len);
+    if ((src ^ dst) & 3) return;
+    const int n = count;
+    for (int i = 0; i < n; ++i) {
+      const Range r = ranges[i];
+      const uint64_t lo = r.lo > src ? r.lo : src, hi = r.hi < src + len ? r.hi : src + len;
+      if (lo < hi) add(lo - src + dst, hi - src + dst);
+    }
+  }
+};
+
 // Calls each(lo, hi) for every section of instructions of the arm64 Mach-O image whose header is
 // mapped at `header` with the `len` bytes of its file after it; for nothing in other bytes.
 template <class F>
